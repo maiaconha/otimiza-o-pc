@@ -1,0 +1,101 @@
+--- a/gpu/vk/vk_main.cpp
++++ b/gpu/vk/vk_main.cpp
+@@ -481,11 +481,11 @@
+     // on every one, the extension not even enabled
+     const char* const fadd_env = getenv("RX_VK_NATIVE_FADD");
+ #ifdef _WIN32
+-    constexpr bool fadd_windows = true;
++    constexpr bool windows_host = true;
+ #else
+-    constexpr bool fadd_windows = false;
+-#endif
+-    const bool fadd_wanted = native_fadd_wanted(fadd_env, fadd_driver.driverID, dev.props.deviceID, dev.props.driverVersion, fadd_windows);
++    constexpr bool windows_host = false;
++#endif
++    const bool fadd_wanted = native_fadd_wanted(fadd_env, fadd_driver.driverID, dev.props.deviceID, dev.props.driverVersion, windows_host);
+     bool atomic_float = false;
+     if (fadd_wanted) optional(VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME, atomic_float);
+     optional(VK_KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME, dev.swap_mutable);   // (longshot: the overlays, vk_imgui.cpp)
+@@ -688,7 +688,18 @@
+     dev.eds3_clamp = dev.dynamic_state3 && eds3.extendedDynamicState3DepthClampEnable;
+     dev.eds3_blend = dev.dynamic_state3 && eds3.extendedDynamicState3ColorBlendEnable &&
+                      eds3.extendedDynamicState3ColorBlendEquation && eds3.extendedDynamicState3ColorWriteMask;
+-    dev.eds3_a2c = dev.dynamic_state3 && eds3.extendedDynamicState3AlphaToCoverageEnable;
++    const bool dynamic_a2c_available = dev.dynamic_state3 && eds3.extendedDynamicState3AlphaToCoverageEnable;
++    // Older AMD Windows drivers can apply alpha-to-coverage even when the dynamic state says off.
++    // Keep the game's requested state in the graphics pipeline on those cards (NX2navi issue #67).
++    const bool amd_gcn_a2c_bug = windows_host && fadd_driver.driverID == VK_DRIVER_ID_AMD_PROPRIETARY &&
++                                classify_amd_pci_id(dev.props.deviceID) == GpuArch::AmdGcn;
++    bool use_dynamic_a2c = !amd_gcn_a2c_bug;
++    if (const char* override = getenv("RX_VK_DYN_A2C"); override && *override)
++        use_dynamic_a2c = std::atoi(override) != 0;
++    dev.eds3_a2c = dynamic_a2c_available && use_dynamic_a2c;
++    if (dynamic_a2c_available)
++        logf("vk: alpha-to-coverage uses %s (RX_VK_DYN_A2C=0: pipeline state; 1: dynamic state)",
++             dev.eds3_a2c ? "dynamic state" : "pipeline state");
+     dev.vk12 = f12;
+     dev.vk13 = f13;
+     {   // (longshot, after TotK Recomp's vk_caps.c) NVN's programs are written for 32 lanes: the translator is told 32, and the lane
+--- a/gpu/vk/vk_draw.cpp
++++ b/gpu/vk/vk_draw.cpp
+@@ -8418,7 +8418,16 @@
+         VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+         ci.stage = si;
+         ci.layout = p.layout;
+-        if (dev.task_mesh_fallback || env_on("RX_VK_NOOPT"))
++        // Test the same compiler workaround used for AMD task/mesh pipelines on Windows GCN without native mesh support.
++        static const bool gcn_fallback_noopt = env_on("RX_VK_GCN_FALLBACK_NOOPT") && dev.facts.windows &&
++                                              dev.driver_id == VK_DRIVER_ID_AMD_PROPRIETARY &&
++                                              classify_amd_pci_id(dev.props.deviceID) == GpuArch::AmdGcn;
++        if (gcn_fallback_noopt) {
++            static std::atomic<bool> told{false};
++            if (!told.exchange(true))
++                logf("vk: GCN mesh fallback compute pipelines use the driver without optimization (RX_VK_GCN_FALLBACK_NOOPT=1)");
++        }
++        if (dev.task_mesh_fallback || gcn_fallback_noopt || env_on("RX_VK_NOOPT"))
+             ci.flags |= VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT;
+         if (const VkResult r = cached_compute(&ci, &made[i]); r != VK_SUCCESS) {
+             {
+--- a/gpu/vk/vk_texture.cpp
++++ b/gpu/vk/vk_texture.cpp
+@@ -3011,8 +3011,21 @@
+                      (int)x.format, (int)r);
+         }
+     }
+-    if (x.type == VK_IMAGE_TYPE_2D && x.layers >= 6 && x.width == x.height && x.samples == VK_SAMPLE_COUNT_1_BIT)
++    const bool could_be_cube = x.type == VK_IMAGE_TYPE_2D && x.layers >= 6 && x.width == x.height &&
++                               x.samples == VK_SAMPLE_COUNT_1_BIT;
++    // Probe the Polaris driver's image layout without changing formats, mip levels or any draws.
++    static const bool strict_gcn_cubes = env_on("RX_VK_GCN_STRICT_CUBE") && dev.facts.windows &&
++                                         dev.driver_id == VK_DRIVER_ID_AMD_PROPRIETARY &&
++                                         classify_amd_pci_id(dev.props.deviceID) == GpuArch::AmdGcn;
++    const bool material_array = d.target == NVN_TEXTURE_TARGET_2D_ARRAY && is_bc(x.format) && x.layers % 6 != 0;
++    if (could_be_cube && !(strict_gcn_cubes && material_array)) {
+         flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT, x.cube = true;
++    } else if (could_be_cube) {
++        static std::atomic<unsigned> told{0};
++        if (told++ < 24)
++            logf("vk: Polaris array layout: %ux%u x%u, format %d, GPU %#llx without cube compatibility",
++                 x.width, x.height, x.layers, (int)x.format, (unsigned long long)t->gpu);
++    }
+     if (x.type == VK_IMAGE_TYPE_3D) {
+         flags |= VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT;
+         if (dev.view_2d_of_3d) flags |= VK_IMAGE_CREATE_2D_VIEW_COMPATIBLE_BIT_EXT;
+@@ -4063,7 +4076,16 @@
+         layer0 = 0, nlayers = 1;
+         break;
+     case VK_IMAGE_VIEW_TYPE_CUBE: case VK_IMAGE_VIEW_TYPE_CUBE_ARRAY:
+-        if (!tex->cube) return VK_NULL_HANDLE;
++        if (!tex->cube) {
++            static const bool trace_arrays = env_on("RX_VK_GCN_STRICT_CUBE");
++            if (trace_arrays && tex->layers >= 6) {
++                static std::atomic<unsigned> told{0};
++                if (told++ < 24)
++                    logf("vk: Polaris array layout: cube view requested for GPU %#llx (%u layers) without cube compatibility",
++                         (unsigned long long)tex->gpu, tex->layers);
++            }
++            return VK_NULL_HANDLE;
++        }
+         if (type == VK_IMAGE_VIEW_TYPE_CUBE) nlayers = 6;
+         else nlayers = std::max(6u, nlayers / 6 * 6);
+         if (layer0 + nlayers > tex->layers) return VK_NULL_HANDLE;

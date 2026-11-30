@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Xbox Cloud classico",
+  "version": "1.0",
+  "description": "Redireciona play.xbox.com (versao preview) para xbox.com/pt-BR/play (versao classica).",
+  "permissions": ["declarativeNetRequest"],
+  "host_permissions": ["*://play.xbox.com/*"],
+  "declarative_net_request": {
+    "rule_resources": [{ "id": "regras", "enabled": true, "path": "regras.json" }]
+  }
+}

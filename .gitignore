@@ -1,0 +1,19 @@
+# Repositorio publico: so entra o que esta liberado abaixo (lista aprovada em 30/11/2026).
+/*
+!/.gitignore
+!/CLAUDE.md
+!/BENCHMARKS.md
+!/CHANGELOG.md
+!/HDD_PROGRESS.md
+!/HOOKSHOT_PROGRESS.md
+!/PROGRESSO.md
+!/PROJECT_STATUS.md
+!/PROMPT_HDD.md
+!/scripts/
+!/research_notes/
+!/relatorios/
+/relatorios/feedback_xbox/
+/relatorios/*.zip
+!/reports/
+!/patches/
+!/extensoes/
