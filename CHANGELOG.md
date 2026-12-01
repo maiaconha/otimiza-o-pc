@@ -68,3 +68,15 @@
 - Antes (padrao): S4 1128/1056, S5 1191/1125, S6 1233/1150, S7 1268/1150 mV; potencia 0; VRAM 1750; ventilador automatico.
 - Agora: S4 1128/1000, S5 1191/1025, S6 1250/1050, S7 1310/1075 mV; potencia +20; VRAM 1850; ventilador P3 50, P4 80%@70C, P5 100%@81C.
 - Stress Test do Adrenalin (~10 min, 17:13-17:23): passou. Ventilador ~1700 RPM e temperatura na casa dos 60 C ao final (lido no print, valor aproximado). Falta confirmar em jogo (MKW primeiro). Se falhar: S7 1100 mV; artefatos: VRAM 1800.
+
+## 01/12/2026 - otimizacao geral (scripts\geral_aplicar.ps1, rodado elevado; log logs\geral_aplicar_APLICAR_20261201_144506.log, FIM OK)
+- Esta imagem do Windows NAO tem Restauracao do Sistema (rstrui.exe/srcore.dll ausentes) nem Defender (sem WinDefend/Get-MpComputerStatus). Ponto de restauracao substituido por copia de sombra VSS do C: (limite 5 GB) + backups por item.
+- Plano: Desempenho Maximo (bcc6afed, minimo 90%) -> Equilibrado (381b4222, minimo 5%). O estado ORIGINAL esta em backups\geral_20261201_143923 (as rodadas 144358/144506 ja viram o plano trocado). Falta A/B com o MKW.
+- Paginacao 24576/65536 -> 16384/65536 MB pelo registro (o WMI recusa maximo > 3x RAM). Vale apos reiniciar.
+- AMD User Experience Program desinstalado (MSI oficial, codigo 0). iTunesHelper fora da inicializacao. Transparencia desligada.
+- Reaplicado o que a formatacao desfez: CrashDumpEnabled 0->3 (minidump), MaintenanceDisabled 1->0. Compressao de memoria ja ligada.
+- DISM StartComponentCleanup: codigo 0, nao liberou espaco (imagem ja enxuta).
+- Novos atalhos: Modo Jogo, Modo Jogo (fechar tudo), Checar PC. CPU-Z 3.02 baixado de cpuid.com (5.527.959 bytes, SHA-256 FAF62F6E...5D8B, assinatura CPUID valida) em ferramentas\cpuz.
+- 01/12 ~15:00 A/B do plano no MKW (4 corridas alternadas, roteiro A, sem framegen): Equilibrado 39,8 e 40,6 FPS (1% low 30,8/31,5); Desempenho Maximo 41,5 e 40,6 (1% low 32,0/31,0). Diferenca ~2%, dentro do ruido: EMPATE. Fica o Equilibrado (CPU parada mais fria, menos consumo).
+- 01/12 ~15:30 Conferencias (so leitura): GPU em PCIe x16 (2,5 GT/s parada = economia normal); RAM em canal duplo 2x64-bit, CL17 1T; placa-mae 43-50 C parada. Runtimes de jogos presentes (DirectX 9-11 extras, XInput, VC++ 2010-2022). SMART (scripts\smart_ler.ps1, medicoes\smart_*.txt): SSD A400 sem falha prevista, atributo 231 = 87 (vida restante, a confirmar no Kingston SSD Manager), 27.390 h ligadas, 241 = 130.685 (escritas, unidade a confirmar). HD MB1000GCEEK: falha prevista SIM, 13 setores pendentes/incorrigiveis, 28.645 erros incorrigiveis, 492 erros ponta a ponta - piorando; nada so nele.
+- 01/12 ~15:45 Placa identificada: MSI RX 570 4 GB (subsys 341B, BIOS 113-V341) com GDDR5 Samsung. Roteiro de ajuste da VRAM (1950/2000 MHz + Memory Timing Level 1/2, medindo FPS por causa da correcao silenciosa de erros da GDDR5) em relatorios\rx570_ajuste_memoria.md. Nao aplicado: a pessoa faz no Adrenalin.
